@@ -13,7 +13,7 @@ pub struct Config {
     pub sound_theme: String,           // "ModernChime", "KeyClick", "WindowsDefault"
     pub overlay_enabled: bool,         // default true
     pub overlay_position: String,      // "TopCenter", "TopRight", "TopLeft", etc.
-    pub overlay_theme: String,         // "CapsNotifyModern" (default), "LenovoClassic"
+    pub overlay_theme: String,         // "CapsNotifyModern" (default), "CrystalFrost", "HaloRing", etc.
     pub overlay_size: String,          // "Small", "Medium", "Large"
     pub overlay_duration_ms: u32,      // default 850
     pub autostart: bool,

@@ -10,7 +10,7 @@ watch_scroll = false
 
 # HUD Overlay options
 overlay_enabled = true
-# Themes: "CapsNotifyModern" (Unique modern glass - Default), "LenovoClassic" (Exact Lenovo OSD)
+# Themes: "CapsNotifyModern" (Default), "CrystalFrost", "HaloRing", "CyberMinimal", "NeumorphicKey", "DynamicIsland"
 overlay_theme = "CapsNotifyModern"
 # Positions: "TopCenter", "TopLeft", "TopRight", "CenterLeft", "Center", "CenterRight", "BottomLeft", "BottomCenter", "BottomRight"
 overlay_position = "TopCenter"

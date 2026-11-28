@@ -46,6 +46,8 @@ pub const ID_THM_MODERN: usize = 2030;
 pub const ID_THM_CYBER: usize = 2031;
 pub const ID_THM_NEUMORPHIC: usize = 2032;
 pub const ID_THM_DYNAMIC: usize = 2033;
+pub const ID_THM_CRYSTAL: usize = 2034;
+pub const ID_THM_HALO: usize = 2035;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IconKey {
@@ -238,12 +240,15 @@ impl Tray {
                 // Theme Submenu
                 if let Ok(thm_menu) = CreatePopupMenu() {
                     let chk_thm = |t: &str| if cfg.overlay_theme == t { MF_CHECKED } else { MF_UNCHECKED };
-                    let (lbl_m, lbl_c, lbl_n, lbl_d) = if i18n.lang == Language::Spanish {
-                        ("Modern Glass (Default)", "Cyber Minimal", "Tecla Neum\u{00f3}rfica", "Dynamic Island")
+                    let (lbl_m, lbl_cr, lbl_ha, lbl_c, lbl_n, lbl_d) = if i18n.lang == Language::Spanish {
+                        ("Modern Glass (Default)", "Cristal Claro (Light)", "Anillo Halo", "Cyber Minimal", "Tecla Neum\u{00f3}rfica", "Dynamic Island")
                     } else {
-                        ("Modern Glass (Default)", "Cyber Minimal", "Neumorphic Keycap", "Dynamic Island")
+                        ("Modern Glass (Default)", "Crystal Frost (Light)", "Halo Ring", "Cyber Minimal", "Neumorphic Keycap", "Dynamic Island")
                     };
                     let _ = AppendMenuW(thm_menu, MF_STRING | chk_thm("CapsNotifyModern"), ID_THM_MODERN, PCWSTR(to_w(lbl_m).as_ptr()));
+                    let _ = AppendMenuW(thm_menu, MF_STRING | chk_thm("CrystalFrost"), ID_THM_CRYSTAL, PCWSTR(to_w(lbl_cr).as_ptr()));
+                    let _ = AppendMenuW(thm_menu, MF_STRING | chk_thm("HaloRing"), ID_THM_HALO, PCWSTR(to_w(lbl_ha).as_ptr()));
+                    let _ = AppendMenuW(thm_menu, MF_SEPARATOR, 0, None);
                     let _ = AppendMenuW(thm_menu, MF_STRING | chk_thm("CyberMinimal"), ID_THM_CYBER, PCWSTR(to_w(lbl_c).as_ptr()));
                     let _ = AppendMenuW(thm_menu, MF_STRING | chk_thm("NeumorphicKey"), ID_THM_NEUMORPHIC, PCWSTR(to_w(lbl_n).as_ptr()));
                     let _ = AppendMenuW(thm_menu, MF_STRING | chk_thm("DynamicIsland"), ID_THM_DYNAMIC, PCWSTR(to_w(lbl_d).as_ptr()));

@@ -14,8 +14,10 @@ Designed for peak efficiency and aesthetics: **0.0% idle CPU** (event-driven, ze
 ## 🌟 Key Features
 
 ### 🎨 Reimagined On-Screen Display (HUD)
-- **4 Distinct Visual Themes**:
-  - **`Modern Glass` (Default)**: Reimagined unified obsidian squircle card (`#0D1117`, `alpha = 252` for zero bleed-through) with a subtle luminous teal glow (`#2DD4BF`), clean Segoe UI Semibold header, bold hero typography, and an integrated `[ ● ON ]` / `[ ○ OFF ]` status pill. Rendered with exact continuous 2D Signed Distance Fields (SDF) for flawless anti-aliasing.
+- **6 Distinct Visual Themes**:
+  - **`Modern Glass` (Default)**: True translucent frosted smoked-glass squircle (`alpha ~180`) with diagonal light sheen, directional specular rim highlight, subtle outer drop shadow, soft Ice-Sapphire ambient glow (`#38BDF8` / `#60A5FA`), crisp Segoe UI typography, and an integrated glass `[ ● ON ]` / `[ ○ OFF ]` status pill.
+  - **`Crystal Frost` (Light)**: Bright translucent milky-white frosted crystal glass card with soft SDF drop shadow, pure-white specular rim, and deep obsidian/royal-cobalt typography — designed for Windows Light Mode.
+  - **`Halo Ring`**: Circular smoked-glass medallion surrounded by a glowing Violet-to-Cyan halo ring (`#A78BFA` → `#38BDF8`) when ON and an understated slate ring when OFF.
   - **`Cyber Minimal`**: Low-profile tactical horizontal capsule (`[icon] ABC/123 [ ON/OFF ]`) for ultra-compact, non-intrusive notification.
   - **`Neumorphic Keycap`**: Tactile 3D physical keyboard keycap with beveled edges and a soft LED indicator.
   - **`Dynamic Island`**: Fluid, pill-shaped status capsule inspired by modern mobile status islands.
@@ -126,7 +128,7 @@ watch_scroll = false
 
 # HUD Overlay options
 overlay_enabled = true
-# Themes: "CapsNotifyModern" (Default), "CyberMinimal", "NeumorphicKey", "DynamicIsland"
+# Themes: "CapsNotifyModern" (Default), "CrystalFrost", "HaloRing", "CyberMinimal", "NeumorphicKey", "DynamicIsland"
 overlay_theme = "CapsNotifyModern"
 # Positions: "TopCenter", "TopLeft", "TopRight", "CenterLeft", "Center", "CenterRight", "BottomLeft", "BottomCenter", "BottomRight"
 overlay_position = "TopCenter"
@@ -153,7 +155,7 @@ first_run = false
 
 Right-clicking the tray icon provides instant access to:
 - **Settings...**: Opens the configuration GUI.
-- **HUD Theme**: Quick-switch between all 4 visual styles.
+- **HUD Theme**: Quick-switch between all 6 visual styles.
 - **HUD Position**: Quick-switch between all 9 screen positions.
 - **Sound Style**: Quick-switch between the 3 procedural sound styles.
 - **Floating HUD**: Quick toggle ON/OFF.

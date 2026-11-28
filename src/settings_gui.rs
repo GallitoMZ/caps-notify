@@ -1,7 +1,6 @@
 use crate::autostart;
 use crate::config::Config;
 use crate::i18n::{I18n, Language};
-use crate::overlay;
 use crate::sound;
 use crate::state::STATE;
 
@@ -303,9 +302,11 @@ unsafe extern "system" fn settings_wndproc(
 
             let themes = [
                 ("CapsNotifyModern", if i18n.lang == Language::Spanish { "Modern Glass (Default)" } else { "Modern Glass (Default)" }),
-                ("CyberMinimal", if i18n.lang == Language::Spanish { "Cyber Minimal" } else { "Cyber Minimal" }),
+                ("CrystalFrost", if i18n.lang == Language::Spanish { "Cristal Claro (Light)" } else { "Crystal Frost (Light)" }),
+                ("HaloRing", if i18n.lang == Language::Spanish { "Anillo Halo" } else { "Halo Ring" }),
+                ("CyberMinimal", "Cyber Minimal"),
                 ("NeumorphicKey", if i18n.lang == Language::Spanish { "Tecla Neum\u{00f3}rfica" } else { "Neumorphic Keycap" }),
-                ("DynamicIsland", if i18n.lang == Language::Spanish { "Dynamic Island" } else { "Dynamic Island" }),
+                ("DynamicIsland", "Dynamic Island"),
             ];
             let mut sel_thm = 0;
             for (i, (code, lbl)) in themes.iter().enumerate() {
@@ -511,7 +512,7 @@ unsafe extern "system" fn settings_wndproc(
             match cmd_id {
                 ID_BTN_TEST_HUD => {
                     let preview_cfg = read_current_dialog_config();
-                    overlay::show("Caps Lock", STATE.is_caps_on(), &preview_cfg);
+                    crate::request_hud_preview(preview_cfg);
                 }
                 ID_BTN_TEST_SOUND => {
                     let preview_cfg = read_current_dialog_config();
@@ -571,7 +572,7 @@ fn read_current_dialog_config() -> Config {
                 cfg.autostart = SendMessageW(HWND(c.chk_autostart as *mut _), BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
 
                 let thm_idx = SendMessageW(HWND(c.cmb_theme as *mut _), CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize;
-                let themes = ["CapsNotifyModern", "CyberMinimal", "NeumorphicKey", "DynamicIsland"];
+                let themes = ["CapsNotifyModern", "CrystalFrost", "HaloRing", "CyberMinimal", "NeumorphicKey", "DynamicIsland"];
                 if thm_idx < themes.len() {
                     cfg.overlay_theme = themes[thm_idx].to_string();
                 }
