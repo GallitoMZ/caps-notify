@@ -3,6 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Config {
     pub language: String,              // "en" (default) or "es"
     pub watch_caps: bool,
@@ -80,5 +81,46 @@ impl Config {
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
         fs::write(Self::get_config_path(), content)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_toml_preserves_values_and_fills_defaults() {
+        let partial = r#"
+language = "es"
+overlay_theme = "HaloRing"
+first_run = false
+"#;
+        let cfg: Config = toml::from_str(partial).expect("partial TOML should parse");
+        assert_eq!(cfg.language, "es");
+        assert_eq!(cfg.overlay_theme, "HaloRing");
+        assert!(!cfg.first_run);
+        assert!(cfg.overlay_enabled);
+        assert_eq!(cfg.overlay_position, "TopCenter");
+        assert_eq!(cfg.overlay_size, "Medium");
+        assert_eq!(cfg.overlay_duration_ms, 850);
+    }
+
+    #[test]
+    fn config_round_trip_serialization() {
+        let mut original = Config::default();
+        original.language = "es".to_string();
+        original.overlay_theme = "CrystalFrost".to_string();
+        original.overlay_size = "Large".to_string();
+        original.sound_enabled = true;
+        original.first_run = false;
+
+        let serialized = toml::to_string_pretty(&original).expect("should serialize");
+        let parsed: Config = toml::from_str(&serialized).expect("should deserialize");
+
+        assert_eq!(parsed.language, original.language);
+        assert_eq!(parsed.overlay_theme, original.overlay_theme);
+        assert_eq!(parsed.overlay_size, original.overlay_size);
+        assert_eq!(parsed.sound_enabled, original.sound_enabled);
+        assert_eq!(parsed.first_run, original.first_run);
     }
 }

@@ -281,3 +281,29 @@ impl I18n {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_parsing_and_fallback() {
+        assert_eq!(Language::from_code("es"), Language::Spanish);
+        assert_eq!(Language::from_code("en"), Language::English);
+        assert_eq!(Language::from_code("fr"), Language::English);
+        assert_eq!(Language::English.code(), "en");
+        assert_eq!(Language::Spanish.code(), "es");
+    }
+
+    #[test]
+    fn about_body_uses_package_version() {
+        let ver = env!("CARGO_PKG_VERSION");
+        let en = I18n::new("en").about_body();
+        let es = I18n::new("es").about_body();
+
+        assert!(en.contains(ver));
+        assert!(es.contains(ver));
+        assert!(en.contains("GallitoMZ"));
+        assert!(es.contains("GallitoMZ"));
+    }
+}

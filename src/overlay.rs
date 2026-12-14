@@ -5,17 +5,19 @@ use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject,
-    DrawTextW, SelectObject, SetBkMode, SetTextColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DrawTextW, GetMonitorInfoW, MonitorFromWindow, SelectObject, SetBkMode, SetTextColor,
+    AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
     DIB_RGB_COLORS, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_SEMIBOLD,
-    TRANSPARENT, AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION,
+    MONITORINFO, MONITOR_DEFAULTTOPRIMARY, MONITOR_DEFAULTTONEAREST, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, IsWindow, KillTimer,
-    RegisterClassW, SetTimer, SetWindowPos, ShowWindow, UpdateLayeredWindow, CS_HREDRAW,
-    CS_VREDRAW, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
-    SWP_SHOWWINDOW, SW_HIDE, ULW_ALPHA, WM_DESTROY, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, GetSystemMetrics,
+    IsWindow, KillTimer, RegisterClassW, SetTimer, SetWindowPos, ShowWindow, UpdateLayeredWindow,
+    CS_HREDRAW, CS_VREDRAW, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE,
+    SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SW_HIDE, ULW_ALPHA, WM_DESTROY, WM_TIMER, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_POPUP,
 };
 
 const OVERLAY_CLASS_NAME: PCWSTR = w!("CapsNotifyHUDLayered");
@@ -59,39 +61,23 @@ pub fn show(key_name: &str, enabled: bool, cfg: &Config) {
         return;
     }
 
-    let (win_w, win_h) = match cfg.overlay_theme.as_str() {
+    let (base_w, base_h) = match cfg.overlay_theme.as_str() {
         "CyberMinimal" => (176, 64),
         "DynamicIsland" => (160, 68),
         "NeumorphicKey" => (130, 130),
         "HaloRing" => (144, 144),
         _ => (152, 152), // CapsNotifyModern & CrystalFrost
     };
+    let scale = size_scale(&cfg.overlay_size);
+    let win_w = ((base_w as f32) * scale).round() as i32;
+    let win_h = ((base_h as f32) * scale).round() as i32;
 
-    let (screen_w, screen_h) = unsafe {
-        (
-            GetSystemMetrics(SM_CXSCREEN),
-            GetSystemMetrics(SM_CYSCREEN),
-        )
-    };
-    if screen_w <= 0 || screen_h <= 0 {
+    let work = get_active_monitor_work_area();
+    if work.right - work.left <= 0 || work.bottom - work.top <= 0 {
         return;
     }
 
-    let margin_x = 45;
-    let margin_y = 55;
-    let margin_bottom = 85;
-
-    let (x, y) = match cfg.overlay_position.as_str() {
-        "TopLeft" => (margin_x, margin_y),
-        "TopRight" => (screen_w - win_w - margin_x, margin_y),
-        "CenterLeft" => (margin_x, (screen_h - win_h) / 2),
-        "Center" => ((screen_w - win_w) / 2, (screen_h - win_h) / 2),
-        "CenterRight" => (screen_w - win_w - margin_x, (screen_h - win_h) / 2),
-        "BottomLeft" => (margin_x, screen_h - win_h - margin_bottom),
-        "BottomCenter" => ((screen_w - win_w) / 2, screen_h - win_h - margin_bottom),
-        "BottomRight" => (screen_w - win_w - margin_x, screen_h - win_h - margin_bottom),
-        _ => ((screen_w - win_w) / 2, margin_y), // Default: TopCenter
-    };
+    let (x, y) = compute_hud_position(&work, win_w, win_h, &cfg.overlay_position);
 
     let render_hud = |target_hwnd: HWND| -> bool {
         match cfg.overlay_theme.as_str() {
@@ -336,14 +322,16 @@ fn render_glass_card(
     let h = h_px as usize;
 
     render_with_dib(hwnd, x, y, w_px, h_px, |hdc_mem, pixels| {
-        let pad = 6.0f32;
+        let s = (w_px as f32) / 152.0;
+        let pad = 6.0f32 * s;
         let card_w = (w_px as f32) - pad * 2.0;
         let card_h = (h_px as f32) - pad * 2.0;
         let cx = (w_px as f32) / 2.0;
         let cy = (h_px as f32) / 2.0;
         let hw = card_w / 2.0;
         let hh = card_h / 2.0;
-        let radius = 24.0f32.min(hw).min(hh);
+        let radius = (24.0f32 * s).min(hw).min(hh);
+        let shadow_range = 6.5 * s;
 
         for py in 0..h {
             for px in 0..w {
@@ -353,9 +341,9 @@ fn render_glass_card(
                 let idx = (py * w + px) * 4;
 
                 if dist > 0.5 {
-                    let sh_dist = sd_round_box(fx - cx, fy - (cy + 1.5), hw, hh, radius);
-                    if sh_dist > 0.0 && sh_dist < 6.5 {
-                        let k = 1.0 - sh_dist / 6.5;
+                    let sh_dist = sd_round_box(fx - cx, fy - (cy + 1.5 * s), hw, hh, radius);
+                    if sh_dist > 0.0 && sh_dist < shadow_range {
+                        let k = 1.0 - sh_dist / shadow_range;
                         let a = (style.shadow_alpha * k * k) as u8;
                         pixels[idx] = 0;
                         pixels[idx + 1] = 0;
@@ -376,9 +364,9 @@ fn render_glass_card(
 
                 if style.glow_strength > 0.0 {
                     let dx = fx - cx;
-                    let dy = fy - (cy - 8.0);
+                    let dy = fy - (cy - 8.0 * s);
                     let d_glow = (dx * dx + dy * dy).sqrt();
-                    let gf = (1.0 - d_glow / 74.0).max(0.0).powi(2) * style.glow_strength;
+                    let gf = (1.0 - d_glow / (74.0 * s)).max(0.0).powi(2) * style.glow_strength;
                     r = r * (1.0 - gf) + style.glow_rgb.0 as f32 * gf;
                     g = g * (1.0 - gf) + style.glow_rgb.1 as f32 * gf;
                     b = b * (1.0 - gf) + style.glow_rgb.2 as f32 * gf;
@@ -390,7 +378,7 @@ fn render_glass_card(
                 b = (b + sheen).min(255.0);
 
                 let mut alpha = style.bg_alpha;
-                if dist > -1.35 {
+                if dist > -1.35 * s.max(1.0) {
                     let rim_k = (1.0 - (dist + 0.35).abs() / 1.0).clamp(0.0, 1.0);
                     let rim_r = style.rim_tl.0 as f32 * (1.0 - t) + style.rim_br.0 as f32 * t;
                     let rim_g = style.rim_tl.1 as f32 * (1.0 - t) + style.rim_br.1 as f32 * t;
@@ -414,16 +402,16 @@ fn render_glass_card(
         // Diagonal slash through 123 / SCR when OFF
         if !enabled && (key_type == "Num" || key_type == "Scroll") {
             draw_line(
-                pixels, w, h, 48.0, 90.0, 104.0, 52.0, 3.4,
+                pixels, w, h, 48.0 * s, 90.0 * s, 104.0 * s, 52.0 * s, (3.4 * s).max(2.2),
                 style.slash_color.0, style.slash_color.1, style.slash_color.2,
             );
         }
 
         // Bottom Status Capsule Pill ("[ ● ON ]" / "[ ○ OFF ]")
-        let pill_w = 68.0f32;
-        let pill_h = 24.0f32;
+        let pill_w = 68.0f32 * s;
+        let pill_h = 24.0f32 * s;
         let pill_x = ((w_px as f32) - pill_w) / 2.0;
-        let pill_y = 108.0f32;
+        let pill_y = 108.0f32 * s;
         let pill_rad = pill_h / 2.0;
 
         draw_solid_round_rect(
@@ -432,7 +420,7 @@ fn render_glass_card(
         );
         draw_round_rect_stroke(
             pixels, w, h, pill_x, pill_y, pill_x + pill_w, pill_y + pill_h, pill_rad,
-            1.1, style.pill_stroke.0, style.pill_stroke.1, style.pill_stroke.2,
+            (1.1 * s).max(1.0), style.pill_stroke.0, style.pill_stroke.1, style.pill_stroke.2,
         );
 
         let bg_snapshot = pixels.to_vec();
@@ -447,17 +435,17 @@ fn render_glass_card(
 
         unsafe {
             draw_centered_text(
-                hdc_mem, header_text, 12, FW_SEMIBOLD.0 as i32, style.hdr_color,
-                RECT { left: 12, top: 20, right: w_px - 12, bottom: 36 },
+                hdc_mem, header_text, sc(12.0, s), FW_SEMIBOLD.0 as i32, style.hdr_color,
+                RECT { left: sc(12.0, s), top: sc(20.0, s), right: w_px - sc(12.0, s), bottom: sc(36.0, s) },
             );
             draw_centered_text(
-                hdc_mem, center_text, font_size,
+                hdc_mem, center_text, sc(font_size as f32, s),
                 if is_bold { FW_BOLD.0 as i32 } else { FW_SEMIBOLD.0 as i32 },
                 style.hero_color,
-                RECT { left: 12, top: 40, right: w_px - 12, bottom: 100 },
+                RECT { left: sc(12.0, s), top: sc(40.0, s), right: w_px - sc(12.0, s), bottom: sc(100.0, s) },
             );
             draw_centered_text(
-                hdc_mem, status_str, 12,
+                hdc_mem, status_str, sc(12.0, s),
                 if enabled { FW_BOLD.0 as i32 } else { FW_SEMIBOLD.0 as i32 },
                 style.pill_text,
                 RECT {
@@ -489,9 +477,12 @@ fn render_halo_ring(
     let h = h_px as usize;
 
     render_with_dib(hwnd, x, y, w_px, h_px, |hdc_mem, pixels| {
+        let s = (w_px as f32) / 144.0;
         let cx = (w_px as f32) / 2.0;
         let cy = (h_px as f32) / 2.0;
-        let radius = 60.0f32;
+        let radius = 60.0f32 * s;
+        let glow_range = 10.0 * s;
+        let shadow_range = 6.5 * s;
 
         for py in 0..h {
             for px in 0..w {
@@ -507,8 +498,8 @@ fn render_halo_ring(
                 let grad_t = (u * 0.65 + v * 0.35).clamp(0.0, 1.0);
 
                 if dist > 0.5 {
-                    if enabled && dist < 10.0 {
-                        let k = (1.0 - dist / 10.0).powi(2);
+                    if enabled && dist < glow_range {
+                        let k = (1.0 - dist / glow_range).powi(2);
                         let a_byte = (62.0 * k) as u8;
                         let a_norm = a_byte as f32 / 255.0;
                         let gr = 167.0 * (1.0 - grad_t) + 56.0 * grad_t;
@@ -518,8 +509,8 @@ fn render_halo_ring(
                         pixels[idx + 1] = ((gg * a_norm) as u8).min(a_byte);
                         pixels[idx + 2] = ((gr * a_norm) as u8).min(a_byte);
                         pixels[idx + 3] = a_byte;
-                    } else if !enabled && dist < 6.5 {
-                        let k = (1.0 - dist / 6.5).powi(2);
+                    } else if !enabled && dist < shadow_range {
+                        let k = (1.0 - dist / shadow_range).powi(2);
                         pixels[idx + 3] = (46.0 * k) as u8;
                     }
                     continue;
@@ -537,7 +528,7 @@ fn render_halo_ring(
                 b += sheen;
 
                 let mut alpha = 190.0f32;
-                let ring_w = if enabled { 3.4 } else { 2.2 };
+                let ring_w = if enabled { 3.4 * s } else { 2.2 * s };
                 if dist > -(ring_w + 0.6) {
                     let ring_center = -(ring_w * 0.5);
                     let ring_dist = (dist - ring_center).abs();
@@ -567,7 +558,7 @@ fn render_halo_ring(
         }
 
         if !enabled && (key_type == "Num" || key_type == "Scroll") {
-            draw_line(pixels, w, h, 45.0, 86.0, 99.0, 50.0, 3.2, 248, 113, 113);
+            draw_line(pixels, w, h, 45.0 * s, 86.0 * s, 99.0 * s, 50.0 * s, (3.2 * s).max(2.0), 248, 113, 113);
         }
 
         let bg_snapshot = pixels.to_vec();
@@ -582,26 +573,82 @@ fn render_halo_ring(
 
         unsafe {
             draw_centered_text(
-                hdc_mem, header_text, 11, FW_SEMIBOLD.0 as i32,
+                hdc_mem, header_text, sc(11.0, s), FW_SEMIBOLD.0 as i32,
                 if enabled { rgb(125, 211, 252) } else { rgb(148, 163, 184) },
-                RECT { left: 20, top: 24, right: w_px - 20, bottom: 38 },
+                RECT { left: sc(20.0, s), top: sc(24.0, s), right: w_px - sc(20.0, s), bottom: sc(38.0, s) },
             );
             draw_centered_text(
-                hdc_mem, center_text, font_size,
+                hdc_mem, center_text, sc(font_size as f32, s),
                 if is_bold { FW_BOLD.0 as i32 } else { FW_SEMIBOLD.0 as i32 },
                 if enabled { rgb(255, 255, 255) } else { rgb(203, 213, 225) },
-                RECT { left: 18, top: 42, right: w_px - 18, bottom: 96 },
+                RECT { left: sc(18.0, s), top: sc(42.0, s), right: w_px - sc(18.0, s), bottom: sc(96.0, s) },
             );
             draw_centered_text(
-                hdc_mem, status_str, 12,
+                hdc_mem, status_str, sc(12.0, s),
                 if enabled { FW_BOLD.0 as i32 } else { FW_SEMIBOLD.0 as i32 },
                 if enabled { rgb(167, 243, 208) } else { rgb(148, 163, 184) },
-                RECT { left: 26, top: 98, right: w_px - 26, bottom: 118 },
+                RECT { left: sc(26.0, s), top: sc(98.0, s), right: w_px - sc(26.0, s), bottom: sc(118.0, s) },
             );
         }
 
         composite_gdi_text_onto_glass(pixels, &bg_snapshot);
     })
+}
+
+fn size_scale(size_name: &str) -> f32 {
+    match size_name {
+        "Small" => 0.80,
+        "Large" => 1.24,
+        _ => 1.0,
+    }
+}
+
+#[inline]
+fn sc(val: f32, s: f32) -> i32 {
+    (val * s).round().max(1.0) as i32
+}
+
+fn get_active_monitor_work_area() -> RECT {
+    unsafe {
+        let fg = GetForegroundWindow();
+        let hmon = if !fg.0.is_null() {
+            MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST)
+        } else {
+            MonitorFromWindow(HWND::default(), MONITOR_DEFAULTTOPRIMARY)
+        };
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+            return mi.rcWork;
+        }
+        RECT {
+            left: 0,
+            top: 0,
+            right: GetSystemMetrics(SM_CXSCREEN),
+            bottom: GetSystemMetrics(SM_CYSCREEN),
+        }
+    }
+}
+
+fn compute_hud_position(work: &RECT, win_w: i32, win_h: i32, position: &str) -> (i32, i32) {
+    let work_w = work.right - work.left;
+    let work_h = work.bottom - work.top;
+    let margin_x = 36;
+    let margin_y = 40;
+
+    match position {
+        "TopLeft" => (work.left + margin_x, work.top + margin_y),
+        "TopRight" => (work.right - win_w - margin_x, work.top + margin_y),
+        "CenterLeft" => (work.left + margin_x, work.top + (work_h - win_h) / 2),
+        "Center" => (work.left + (work_w - win_w) / 2, work.top + (work_h - win_h) / 2),
+        "CenterRight" => (work.right - win_w - margin_x, work.top + (work_h - win_h) / 2),
+        "BottomLeft" => (work.left + margin_x, work.bottom - win_h - margin_y),
+        "BottomCenter" => (work.left + (work_w - win_w) / 2, work.bottom - win_h - margin_y),
+        "BottomRight" => (work.right - win_w - margin_x, work.bottom - win_h - margin_y),
+        _ => (work.left + (work_w - win_w) / 2, work.top + margin_y), // Default: TopCenter
+    }
 }
 
 #[inline]
@@ -720,92 +767,60 @@ fn render_cyber_minimal(
     let w = w_px as usize;
     let h = h_px as usize;
 
-    unsafe {
-        let hdc_screen = windows::Win32::Graphics::Gdi::GetDC(None);
-        let hdc_mem = CreateCompatibleDC(hdc_screen);
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w_px,
-                biHeight: -h_px,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut p_bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let hbmp = CreateDIBSection(hdc_mem, &bmi, DIB_RGB_COLORS, &mut p_bits, None, 0).unwrap_or_default();
-        if hbmp.0.is_null() || p_bits.is_null() {
-            let _ = DeleteDC(hdc_mem);
-            windows::Win32::Graphics::Gdi::ReleaseDC(None, hdc_screen);
-            return false;
-        }
-        let old_bmp = SelectObject(hdc_mem, hbmp);
-        let pixels = std::slice::from_raw_parts_mut(p_bits as *mut u8, w * h * 4);
-
-        // Background: Compact capsule (radius 18px)
+    render_with_dib(hwnd, x, y, w_px, h_px, |hdc_mem, pixels| {
+        let s = (w_px as f32) / 176.0;
         let rad = (h_px as f32) * 0.28;
         draw_base_rounded_background(pixels, w, h, rad, 252.0, 10, 12, 16);
 
         let (border_r, border_g, border_b) = if enabled { (56u8, 189u8, 248u8) } else { (51u8, 65u8, 85u8) };
-        draw_round_rect_stroke(pixels, w, h, 1.5, 1.5, (w_px as f32) - 1.5, (h_px as f32) - 1.5, rad - 1.0, 1.4, border_r, border_g, border_b);
+        draw_round_rect_stroke(
+            pixels, w, h, 1.5, 1.5, (w_px as f32) - 1.5, (h_px as f32) - 1.5,
+            rad - 1.0, (1.4 * s).max(1.0), border_r, border_g, border_b,
+        );
 
-        // Left Icon
-        let icon_x = 24.0f32;
+        let icon_x = 24.0f32 * s;
         let icon_y = (h_px as f32) * 0.5;
         match key_type {
             "Caps" => {
-                draw_line(pixels, w, h, icon_x - 7.0, icon_y + 4.0, icon_x, icon_y - 4.0, 2.8, border_r, border_g, border_b);
-                draw_line(pixels, w, h, icon_x, icon_y - 4.0, icon_x + 7.0, icon_y + 4.0, 2.8, border_r, border_g, border_b);
+                draw_line(pixels, w, h, icon_x - 7.0 * s, icon_y + 4.0 * s, icon_x, icon_y - 4.0 * s, (2.8 * s).max(1.8), border_r, border_g, border_b);
+                draw_line(pixels, w, h, icon_x, icon_y - 4.0 * s, icon_x + 7.0 * s, icon_y + 4.0 * s, (2.8 * s).max(1.8), border_r, border_g, border_b);
             }
             "Num" => {
-                draw_solid_circle(pixels, w, h, icon_x, icon_y, 4.5, border_r, border_g, border_b);
+                draw_solid_circle(pixels, w, h, icon_x, icon_y, 4.5 * s, border_r, border_g, border_b);
             }
             _ => {
-                draw_line(pixels, w, h, icon_x, icon_y - 6.0, icon_x, icon_y + 6.0, 2.5, border_r, border_g, border_b);
+                draw_line(pixels, w, h, icon_x, icon_y - 6.0 * s, icon_x, icon_y + 6.0 * s, (2.5 * s).max(1.8), border_r, border_g, border_b);
             }
         }
 
-        // Center Text
         let txt = match key_type {
             "Caps" => if enabled { "ABC" } else { "abc" },
             "Num" => "123",
             _ => if enabled { "SCR" } else { "scr" },
         };
 
-        let font = CreateFontW(22, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0, 0, 0, 0, 0, 0, w!("Segoe UI"));
-        let old_f = SelectObject(hdc_mem, font);
-        let _ = SetBkMode(hdc_mem, TRANSPARENT);
-        SetTextColor(hdc_mem, COLORREF(0x00FFFFFF));
-
-        let mut rect_txt = RECT { left: 46, top: 12, right: 104, bottom: h_px - 12 };
-        let wide: Vec<u16> = txt.encode_utf16().collect();
-        DrawTextW(hdc_mem, &mut wide.clone(), &mut rect_txt, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(hdc_mem, old_f);
-        let _ = DeleteObject(font);
-
-        if !enabled && (key_type == "Num" || key_type == "Scroll") {
-            draw_line(pixels, w, h, 52.0, 44.0, 98.0, 20.0, 2.8, 226, 75, 75);
+        unsafe {
+            draw_centered_text(
+                hdc_mem, txt, sc(22.0, s), FW_BOLD.0 as i32, rgb(255, 255, 255),
+                RECT { left: sc(46.0, s), top: sc(12.0, s), right: sc(104.0, s), bottom: h_px - sc(12.0, s) },
+            );
         }
 
-        // Right Tag: [ ON ] / [ OFF ]
-        let font_tag = CreateFontW(14, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0, 0, 0, 0, 0, 0, w!("Segoe UI"));
-        let old_f2 = SelectObject(hdc_mem, font_tag);
+        if !enabled && (key_type == "Num" || key_type == "Scroll") {
+            draw_line(pixels, w, h, 52.0 * s, 44.0 * s, 98.0 * s, 20.0 * s, (2.8 * s).max(2.0), 226, 75, 75);
+        }
+
         let tag_str = if enabled { "ON" } else { "OFF" };
         let tag_color = if enabled { COLORREF(0x00F8BD38) } else { COLORREF(0x0094A3B8) };
-        SetTextColor(hdc_mem, tag_color);
-
-        let mut rect_tag = RECT { left: 108, top: 16, right: w_px - 14, bottom: h_px - 16 };
-        let wide_tag: Vec<u16> = tag_str.encode_utf16().collect();
-        DrawTextW(hdc_mem, &mut wide_tag.clone(), &mut rect_tag, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(hdc_mem, old_f2);
-        let _ = DeleteObject(font_tag);
+        unsafe {
+            draw_centered_text(
+                hdc_mem, tag_str, sc(14.0, s), FW_BOLD.0 as i32, tag_color,
+                RECT { left: sc(108.0, s), top: sc(16.0, s), right: w_px - sc(14.0, s), bottom: h_px - sc(16.0, s) },
+            );
+        }
 
         fix_gdi_text_alpha(pixels, w, h, rad);
-        commit_layered_window(hwnd, x, y, w_px, h_px, hdc_mem, old_bmp, hbmp, hdc_screen)
-    }
+    })
 }
 
 // =========================================================================
@@ -823,74 +838,40 @@ fn render_neumorphic_key(
     let w = w_px as usize;
     let h = h_px as usize;
 
-    unsafe {
-        let hdc_screen = windows::Win32::Graphics::Gdi::GetDC(None);
-        let hdc_mem = CreateCompatibleDC(hdc_screen);
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w_px,
-                biHeight: -h_px,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut p_bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let hbmp = CreateDIBSection(hdc_mem, &bmi, DIB_RGB_COLORS, &mut p_bits, None, 0).unwrap_or_default();
-        if hbmp.0.is_null() || p_bits.is_null() {
-            let _ = DeleteDC(hdc_mem);
-            windows::Win32::Graphics::Gdi::ReleaseDC(None, hdc_screen);
-            return false;
-        }
-        let old_bmp = SelectObject(hdc_mem, hbmp);
-        let pixels = std::slice::from_raw_parts_mut(p_bits as *mut u8, w * h * 4);
-
-        // Base plate (Dark charcoal #121418, alpha 252)
+    render_with_dib(hwnd, x, y, w_px, h_px, |hdc_mem, pixels| {
+        let s = (w_px as f32) / 130.0;
         let rad = (h_px as f32) * 0.16;
         draw_base_rounded_background(pixels, w, h, rad, 252.0, 16, 18, 22);
 
-        // 3D Keycap bevel (size ~96x96)
-        let km = 18.0f32;
-        let kr = 14.0f32;
-        // Keycap body fill
+        let km = 18.0f32 * s;
+        let kr = 14.0f32 * s;
         draw_solid_round_rect(pixels, w, h, km, km, (w_px as f32) - km, (h_px as f32) - km, kr, 32, 36, 46, 255);
-        // Highlight top rim
-        draw_round_rect_stroke(pixels, w, h, km, km, (w_px as f32) - km, (h_px as f32) - km, kr, 1.6, 68, 76, 94);
+        draw_round_rect_stroke(pixels, w, h, km, km, (w_px as f32) - km, (h_px as f32) - km, kr, (1.6 * s).max(1.0), 68, 76, 94);
 
-        // LED Indicator on keycap
-        let led_x = km + 14.0;
-        let led_y = km + 14.0;
+        let led_x = km + 14.0 * s;
+        let led_y = km + 14.0 * s;
         let (lr, lg, lb) = if enabled { (56u8, 189u8, 248u8) } else { (64u8, 72u8, 88u8) };
-        draw_solid_circle(pixels, w, h, led_x, led_y, 4.2, lr, lg, lb);
+        draw_solid_circle(pixels, w, h, led_x, led_y, 4.2 * s, lr, lg, lb);
 
-        // Center Text
         let txt = match key_type {
             "Caps" => if enabled { "ABC" } else { "abc" },
             "Num" => "123",
             _ => if enabled { "SCR" } else { "scr" },
         };
 
-        let font = CreateFontW(30, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0, 0, 0, 0, 0, 0, w!("Segoe UI"));
-        let old_f = SelectObject(hdc_mem, font);
-        let _ = SetBkMode(hdc_mem, TRANSPARENT);
-        SetTextColor(hdc_mem, COLORREF(0x00FFFFFF));
-
-        let mut rect_txt = RECT { left: km as i32, top: (km + 10.0) as i32, right: (w_px as f32 - km) as i32, bottom: (h_px as f32 - km) as i32 };
-        let wide: Vec<u16> = txt.encode_utf16().collect();
-        DrawTextW(hdc_mem, &mut wide.clone(), &mut rect_txt, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(hdc_mem, old_f);
-        let _ = DeleteObject(font);
+        unsafe {
+            draw_centered_text(
+                hdc_mem, txt, sc(30.0, s), FW_BOLD.0 as i32, rgb(255, 255, 255),
+                RECT { left: km as i32, top: (km + 10.0 * s) as i32, right: (w_px as f32 - km) as i32, bottom: (h_px as f32 - km) as i32 },
+            );
+        }
 
         if !enabled && (key_type == "Num" || key_type == "Scroll") {
-            draw_line(pixels, w, h, km + 12.0, (h_px as f32) - km - 14.0, (w_px as f32) - km - 12.0, km + 14.0, 3.8, 226, 75, 75);
+            draw_line(pixels, w, h, km + 12.0 * s, (h_px as f32) - km - 14.0 * s, (w_px as f32) - km - 12.0 * s, km + 14.0 * s, (3.8 * s).max(2.2), 226, 75, 75);
         }
 
         fix_gdi_text_alpha(pixels, w, h, rad);
-        commit_layered_window(hwnd, x, y, w_px, h_px, hdc_mem, old_bmp, hbmp, hdc_screen)
-    }
+    })
 }
 
 // =========================================================================
@@ -908,80 +889,45 @@ fn render_dynamic_island(
     let w = w_px as usize;
     let h = h_px as usize;
 
-    unsafe {
-        let hdc_screen = windows::Win32::Graphics::Gdi::GetDC(None);
-        let hdc_mem = CreateCompatibleDC(hdc_screen);
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w_px,
-                biHeight: -h_px,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut p_bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let hbmp = CreateDIBSection(hdc_mem, &bmi, DIB_RGB_COLORS, &mut p_bits, None, 0).unwrap_or_default();
-        if hbmp.0.is_null() || p_bits.is_null() {
-            let _ = DeleteDC(hdc_mem);
-            windows::Win32::Graphics::Gdi::ReleaseDC(None, hdc_screen);
-            return false;
-        }
-        let old_bmp = SelectObject(hdc_mem, hbmp);
-        let pixels = std::slice::from_raw_parts_mut(p_bits as *mut u8, w * h * 4);
-
-        // Piano black capsule (radius = height/2 = 34px)
+    render_with_dib(hwnd, x, y, w_px, h_px, |hdc_mem, pixels| {
+        let s = (w_px as f32) / 160.0;
         let rad = (h_px as f32) / 2.0;
         draw_base_rounded_background(pixels, w, h, rad, 252.0, 8, 9, 12);
-        draw_round_rect_stroke(pixels, w, h, 1.5, 1.5, (w_px as f32) - 1.5, (h_px as f32) - 1.5, rad - 1.0, 1.2, 45, 52, 66);
+        draw_round_rect_stroke(pixels, w, h, 1.5, 1.5, (w_px as f32) - 1.5, (h_px as f32) - 1.5, rad - 1.0, (1.2 * s).max(1.0), 45, 52, 66);
 
-        // Left Jewel Dot
-        let dot_x = 26.0f32;
+        let dot_x = 26.0f32 * s;
         let dot_y = (h_px as f32) * 0.5;
         let (dr, dg, db) = if enabled { (34u8, 197u8, 94u8) } else { (100u8, 116u8, 139u8) };
-        draw_solid_circle(pixels, w, h, dot_x, dot_y, 5.0, dr, dg, db);
+        draw_solid_circle(pixels, w, h, dot_x, dot_y, 5.0 * s, dr, dg, db);
 
-        // Center text
         let txt = match key_type {
             "Caps" => if enabled { "ABC" } else { "abc" },
             "Num" => "123",
             _ => if enabled { "SCR" } else { "scr" },
         };
 
-        let font = CreateFontW(23, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0, 0, 0, 0, 0, 0, w!("Segoe UI"));
-        let old_f = SelectObject(hdc_mem, font);
-        let _ = SetBkMode(hdc_mem, TRANSPARENT);
-        SetTextColor(hdc_mem, COLORREF(0x00FFFFFF));
-
-        let mut rect_txt = RECT { left: 44, top: 8, right: 104, bottom: h_px - 8 };
-        let wide: Vec<u16> = txt.encode_utf16().collect();
-        DrawTextW(hdc_mem, &mut wide.clone(), &mut rect_txt, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(hdc_mem, old_f);
-        let _ = DeleteObject(font);
-
-        if !enabled && (key_type == "Num" || key_type == "Scroll") {
-            draw_line(pixels, w, h, 48.0, 48.0, 100.0, 20.0, 2.8, 226, 75, 75);
+        unsafe {
+            draw_centered_text(
+                hdc_mem, txt, sc(23.0, s), FW_BOLD.0 as i32, rgb(255, 255, 255),
+                RECT { left: sc(44.0, s), top: sc(8.0, s), right: sc(104.0, s), bottom: h_px - sc(8.0, s) },
+            );
         }
 
-        // Right Status Pill
-        let font_pill = CreateFontW(14, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0, 0, 0, 0, 0, 0, w!("Segoe UI"));
-        let old_f2 = SelectObject(hdc_mem, font_pill);
+        if !enabled && (key_type == "Num" || key_type == "Scroll") {
+            draw_line(pixels, w, h, 48.0 * s, 48.0 * s, 100.0 * s, 20.0 * s, (2.8 * s).max(2.0), 226, 75, 75);
+        }
+
         let status_str = if enabled { "ON" } else { "OFF" };
         let status_color = if enabled { COLORREF(0x005EDB22) } else { COLORREF(0x008B9AA9) };
-        SetTextColor(hdc_mem, status_color);
-
-        let mut rect_pill = RECT { left: 106, top: 12, right: w_px - 14, bottom: h_px - 12 };
-        let wide_s: Vec<u16> = status_str.encode_utf16().collect();
-        DrawTextW(hdc_mem, &mut wide_s.clone(), &mut rect_pill, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(hdc_mem, old_f2);
-        let _ = DeleteObject(font_pill);
+        unsafe {
+            draw_centered_text(
+                hdc_mem, status_str, sc(14.0, s), FW_BOLD.0 as i32, status_color,
+                RECT { left: sc(106.0, s), top: sc(12.0, s), right: w_px - sc(14.0, s), bottom: h_px - sc(12.0, s) },
+            );
+        }
 
         fix_gdi_text_alpha(pixels, w, h, rad);
-        commit_layered_window(hwnd, x, y, w_px, h_px, hdc_mem, old_bmp, hbmp, hdc_screen)
-    }
+    })
 }
 
 // =========================================================================
@@ -1300,4 +1246,25 @@ unsafe fn commit_layered_window(
     let _ = DeleteDC(hdc_mem);
     windows::Win32::Graphics::Gdi::ReleaseDC(None, hdc_screen);
     ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn size_scale_maps_expected_factors() {
+        assert!((size_scale("Small") - 0.80).abs() < f32::EPSILON);
+        assert!((size_scale("Medium") - 1.00).abs() < f32::EPSILON);
+        assert!((size_scale("Large") - 1.24).abs() < f32::EPSILON);
+        assert!((size_scale("Unknown") - 1.00).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn compute_hud_position_respects_secondary_monitor_work_area() {
+        let work = RECT { left: 1920, top: 0, right: 3840, bottom: 1040 };
+        assert_eq!(compute_hud_position(&work, 152, 152, "TopLeft"), (1920 + 36, 40));
+        assert_eq!(compute_hud_position(&work, 152, 152, "TopRight"), (3840 - 152 - 36, 40));
+        assert_eq!(compute_hud_position(&work, 152, 152, "BottomCenter"), (1920 + (1920 - 152) / 2, 1040 - 152 - 40));
+    }
 }

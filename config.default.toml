@@ -14,7 +14,7 @@ overlay_enabled = true
 overlay_theme = "CapsNotifyModern"
 # Positions: "TopCenter", "TopLeft", "TopRight", "CenterLeft", "Center", "CenterRight", "BottomLeft", "BottomCenter", "BottomRight"
 overlay_position = "TopCenter"
-# Sizes: "Small" (108px), "Medium" (130px), "Large" (156px)
+# Sizes: "Small", "Medium" (Default), "Large"
 overlay_size = "Medium"
 overlay_duration_ms = 850
 

@@ -1,6 +1,7 @@
 # Caps Notify 🔤
 
 [![Release](https://img.shields.io/github/v/release/GallitoMZ/caps-notify?style=flat-square)](https://github.com/GallitoMZ/caps-notify/releases)
+[![Winget](https://img.shields.io/winget/v/GallitoMZ.CapsNotify?style=flat-square&label=winget)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/GallitoMZ/CapsNotify)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?style=flat-square)](https://microsoft.com/windows)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-orange?style=flat-square&logo=rust)](https://www.rust-lang.org/)
@@ -25,10 +26,11 @@ Designed for peak efficiency and aesthetics: **0.0% idle CPU** (event-driven, ze
   - **Caps Lock**: Displays **`ABC`** in crisp bold uppercase when ON, and **`abc`** in lowercase when OFF.
   - **Num Lock**: Displays **`123`** in crisp bold when ON, and **`123` with a clean diagonal slash `\`** in coral red (`#EF4444`) when OFF.
   - **Scroll Lock**: Displays **`SCR`** when ON, and **`SCR` with diagonal slash `\`** when OFF.
-- **9 Screen Positions**:
+- **9 Screen Positions & Multi-Monitor Support**:
   - Top Center *(Default)*, Top Left, Top Right, Center Left, Center, Center Right, Bottom Left, Bottom Center, Bottom Right.
+  - Automatically renders on the **active monitor's work area (`rcWork`)**, respecting taskbar placement across multi-monitor setups.
 - **Configurable Sizes**:
-  - Compact (108 px), Normal (130/144 px), Large (156 px).
+  - **Small** (`0.80×`), **Medium** (`1.00×` *Default*), **Large** (`1.24×`) — proportionally scaled across all 6 visual themes.
 - **Smooth Animation & Timing**:
   - Configurable display duration (default 850 ms) with per-pixel DWM alpha blending via `UpdateLayeredWindow`.
   - Zero lag: rapidly toggling the lock key updates the display in real-time.
@@ -63,7 +65,9 @@ Designed for peak efficiency and aesthetics: **0.0% idle CPU** (event-driven, ze
 ### ⚡ Ultra-Efficient Architecture
 - **Zero Polling**: Uses a low-level Win32 keyboard hook (`WH_KEYBOARD_LL`) that dispatches asynchronously via `PostMessageW(main_hwnd, WM_APP_HOOK, ...)`. Does not block typing input or waste CPU cycles.
 - **Native Win32**: Built directly on the official `windows` crate (v0.58). No Electron, no WPF, no .NET runtime, and no Visual C++ Redistributable required.
-- **Crash Recovery**: Listens for the `TaskbarCreated` window message to automatically restore the tray icon if `explorer.exe` restarts.
+- **Single-Instance Guard**: Prevents duplicate tray icons or hooks; launching the app interactively while already running opens Settings.
+- **Crash & Display Recovery**: Listens for `TaskbarCreated` and `WM_DISPLAYCHANGE` to automatically restore the tray icon and rebuild the HUD after Explorer restarts or resolution/DPI changes.
+- **Backward-Compatible Config**: Uses `#[serde(default)]` so existing `config.toml` files preserve all settings across upgrades.
 - **Memory Footprint**: Consistently stays below **2 MB** private working set.
 
 ---
@@ -82,7 +86,19 @@ Designed for peak efficiency and aesthetics: **0.0% idle CPU** (event-driven, ze
 
 ## 🚀 Installation & Usage
 
-### Pre-built Binaries
+### Option 1: Install via Winget (Recommended)
+Available directly from the official Windows Package Manager repository:
+
+```powershell
+winget install GallitoMZ.CapsNotify
+```
+
+To upgrade to the latest version later:
+```powershell
+winget upgrade GallitoMZ.CapsNotify
+```
+
+### Option 2: Pre-built Binaries (Installer or Portable)
 Download the latest version from [**GitHub Releases**](https://github.com/GallitoMZ/caps-notify/releases):
 - **`caps-notify-setup.exe`**: Classic Windows installer with start menu integration, desktop shortcut, optional autostart, and clean uninstaller in Windows Settings.
 - **`caps-notify-portable.exe`**: Standalone single-file executable. No installation required; run directly from any folder or USB drive.
@@ -92,7 +108,7 @@ Download the latest version from [**GitHub Releases**](https://github.com/Gallit
 - **ARM64 (Snapdragon / Surface)**: Fully compatible with Windows 11 on ARM (e.g. Snapdragon X Elite, Surface Pro 11) via the native Prism emulation engine with zero configuration needed.
 
 
-### Build from Source
+### Option 3: Build from Source
 **Prerequisites**:
 1. [Rust toolchain](https://rustup.rs/) (`stable-x86_64-pc-windows-msvc`)
 2. Visual Studio Build Tools 2022 (with "Desktop development with C++" for the MSVC linker)
@@ -132,7 +148,7 @@ overlay_enabled = true
 overlay_theme = "CapsNotifyModern"
 # Positions: "TopCenter", "TopLeft", "TopRight", "CenterLeft", "Center", "CenterRight", "BottomLeft", "BottomCenter", "BottomRight"
 overlay_position = "TopCenter"
-# Sizes: "Small" (108 px), "Medium" (130/144 px), "Large" (156 px)
+# Sizes: "Small", "Medium" (Default), "Large"
 overlay_size = "Medium"
 overlay_duration_ms = 850
 

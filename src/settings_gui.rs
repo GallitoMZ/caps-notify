@@ -358,9 +358,9 @@ unsafe extern "system" fn settings_wndproc(
             set_f(cmb_sz);
 
             let sizes = [
-                ("Small", if i18n.lang == Language::Spanish { "Compacto (108 px)" } else { "Compact (108 px)" }),
-                ("Medium", if i18n.lang == Language::Spanish { "Normal (130 px)" } else { "Normal (130 px)" }),
-                ("Large", if i18n.lang == Language::Spanish { "Grande (156 px)" } else { "Large (156 px)" }),
+                ("Small", if i18n.lang == Language::Spanish { "Compacto (Peque\u{00f1}o)" } else { "Compact (Small)" }),
+                ("Medium", if i18n.lang == Language::Spanish { "Normal (Mediano)" } else { "Normal (Medium)" }),
+                ("Large", if i18n.lang == Language::Spanish { "Grande" } else { "Large" }),
             ];
             let mut sel_sz = 1;
             for (i, (code, lbl)) in sizes.iter().enumerate() {

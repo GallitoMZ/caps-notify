@@ -29,9 +29,12 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, LRESULT, WPARAM,
+};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -45,6 +48,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const WINDOW_CLASS_NAME: PCWSTR = w!("CapsNotifyHiddenWindow");
 const TIMER_STARTUP_HUD: usize = 101;
 const WM_APP_PREVIEW_HUD: u32 = WM_APP + 3;
+const WM_APP_OPEN_SETTINGS: u32 = WM_APP + 4;
 
 thread_local! {
     static TRAY_INSTANCE: RefCell<Option<Tray>> = RefCell::new(None);
@@ -100,6 +104,28 @@ pub fn set_config(cfg: Config) {
 }
 
 fn main() -> windows::core::Result<()> {
+    // 0. Ensure single running instance
+    let instance_mutex: HANDLE = unsafe {
+        CreateMutexW(None, false, w!("Local\\CapsNotifySingleInstanceMutex"))
+            .unwrap_or_default()
+    };
+    if !instance_mutex.is_invalid() && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        let is_minimized = std::env::args().any(|a| a == "--minimized" || a == "--autostart");
+        if !is_minimized {
+            if let Ok(existing_hwnd) = unsafe { FindWindowW(WINDOW_CLASS_NAME, None) } {
+                if !existing_hwnd.0.is_null() {
+                    unsafe {
+                        let _ = PostMessageW(existing_hwnd, WM_APP_OPEN_SETTINGS, WPARAM(0), LPARAM(0));
+                    }
+                }
+            }
+        }
+        unsafe {
+            let _ = CloseHandle(instance_mutex);
+        }
+        return Ok(());
+    }
+
     // 1. Initialize COM apartment
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -194,6 +220,9 @@ fn main() -> windows::core::Result<()> {
 
     // 10. Cleanup
     unsafe {
+        if !instance_mutex.is_invalid() {
+            let _ = CloseHandle(instance_mutex);
+        }
         CoUninitialize();
     }
 
@@ -257,6 +286,14 @@ unsafe extern "system" fn wndproc(
                 .and_then(|mut g| g.take())
                 .unwrap_or_else(get_config);
             overlay::show("Caps Lock", STATE.is_caps_on(), &preview_cfg);
+            LRESULT(0)
+        }
+
+        WM_APP_OPEN_SETTINGS => {
+            let cfg = get_config();
+            settings_gui::open_settings(cfg, |new_cfg| {
+                set_config(new_cfg);
+            });
             LRESULT(0)
         }
 
