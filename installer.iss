@@ -2,7 +2,7 @@
 ; Generates a lightweight, modern installer with bilingual support (English & Spanish)
 
 #define MyAppName "Caps Notify"
-#define MyAppVersion "0.1.7"
+#define MyAppVersion "0.1.8"
 #define MyAppPublisher "GallitoMZ"
 #define MyAppURL "https://github.com/GallitoMZ/caps-notify"
 #define MyAppExeName "caps-notify.exe"
@@ -15,6 +15,7 @@
 AppId={{E68A8D55-A6B1-4A2D-A451-DCE539FEF601}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+UninstallDisplayName={#MyAppName}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
